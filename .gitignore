@@ -12,3 +12,7 @@
 test-results/
 state/
 *.state
+/.internal/
+/QA_FINDINGS.md
+/QA_*.md
+/REQUIREMENTS.md

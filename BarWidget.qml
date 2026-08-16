@@ -28,6 +28,7 @@ Panel {
   property int presetIndex: 0
   property int stayAwakeIndex: 0
   property real wheelAccumulator: 0
+  property string operationError: ""
   readonly property var presets: [5, 10, 15, 30, 60]
   readonly property var stayAwakeOptions: [30, 60, 120]
   readonly property int lockMinutes: screensaverMinutes * 2
@@ -38,6 +39,7 @@ Panel {
     return minutes + ":" + (seconds < 10 ? "0" : "") + seconds
   }
   readonly property string statusText: {
+    if (operationError !== "") return "ERROR · " + operationError
     if (!idleEnabled) {
       if (stayAwakeUntil > 0) {
         var remaining = Math.max(0, stayAwakeUntil - nowEpoch)
@@ -49,6 +51,18 @@ Panel {
     if (screensaverRunning) return "SCREENSAVER RUNNING"
     if (idleNow) return "SCREENSAVER IN " + countdownText
     return "ACTIVE · " + screensaverMinutes + " MIN"
+  }
+
+  function reportProcess(name, exitCode, errorText) {
+    if (exitCode === 0) {
+      root.operationError = ""
+      return
+    }
+    var detail = String(errorText || "").trim()
+    if (detail === "") detail = "exit " + exitCode
+    if (detail.length > 100) detail = detail.substring(0, 97) + "..."
+    root.operationError = name + ": " + detail
+    console.warn("Idle Timer " + name + " failed (exit " + exitCode + "): " + detail)
   }
 
   function refresh() {
@@ -236,7 +250,9 @@ Panel {
 
   Process {
     id: setConfig
-    onExited: {
+    stderr: StdioCollector { id: setConfigError; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.reportProcess("timing", exitCode, setConfigError.text)
       if (root.pendingDelayMinutes >= 0) {
         var next = root.pendingDelayMinutes
         root.pendingDelayMinutes = -1
@@ -290,12 +306,20 @@ Panel {
 
   Process {
     id: idleToggleProcess
-    onExited: root.refresh()
+    stderr: StdioCollector { id: idleToggleError; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.reportProcess("idle control", exitCode, idleToggleError.text)
+      root.refresh()
+    }
   }
 
   Process {
     id: screensaverToggleProcess
-    onExited: root.refresh()
+    stderr: StdioCollector { id: screensaverToggleError; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.reportProcess("screensaver control", exitCode, screensaverToggleError.text)
+      root.refresh()
+    }
   }
 
 
@@ -344,11 +368,15 @@ Panel {
   Process {
     id: screensaverProcess
     command: ["omarchy-launch-screensaver", "force"]
+    stderr: StdioCollector { id: screensaverError; waitForEnd: true }
+    onExited: function(exitCode) { root.reportProcess("start screensaver", exitCode, screensaverError.text) }
   }
 
   Process {
     id: lockProcess
     command: ["omarchy", "system", "lock"]
+    stderr: StdioCollector { id: lockError; waitForEnd: true }
+    onExited: function(exitCode) { root.reportProcess("lock", exitCode, lockError.text) }
   }
 
   BarIconButton {
@@ -357,8 +385,9 @@ Panel {
     bar: root.bar
     text: !root.idleEnabled ? "󰒳" : (root.screensaverRunning ? "󱄄" : "󰒲")
     opacity: root.idleEnabled ? 1.0 : 0.55
-    tooltipText: !root.idleEnabled ? "Automation disabled"
+    tooltipText: root.operationError !== "" ? root.operationError : (!root.idleEnabled ? "Automation disabled"
       : (!root.screensaverEnabled ? "Screensaver disabled" : "Screensaver after " + root.screensaverMinutes + " min")
+      )
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.LeftButton) root.toggleFromPointer()
       else if (mouseButton === Qt.RightButton) root.toggleIdle()

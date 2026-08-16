@@ -3,10 +3,12 @@ set -Eeuo pipefail
 
 plugin_id="io.github.ofilafoo.idle-timer"
 state_dir="${HOME}/.local/state/omarchy/${plugin_id}"
+lock_dir="${state_dir}/locks"
 idle_state="${HOME}/.local/state/omarchy/indicators/stay-awake"
 deadline_file="${state_dir}/stay-awake-until"
 previous_screensaver_file="${state_dir}/previous-screensaver-state"
-lock_file="${state_dir}/operation.lock"
+legacy_lock_file="${state_dir}/operation.lock"
+lock_file="${lock_dir}/operation.lock"
 unit="omarchy-idle-timer-io-github-ofilafoo"
 action="${1:-}"
 temporary=""
@@ -19,7 +21,9 @@ case "$action" in
     ;;
 esac
 
-mkdir -p "$state_dir"
+mkdir -p "$lock_dir"
+exec 8>"$legacy_lock_file"
+flock 8
 exec 9>"$lock_file"
 flock 9
 
@@ -109,4 +113,6 @@ case "$action" in
     ;;
 esac
 
-rmdir "$state_dir" >/dev/null 2>&1 || true
+# Both lock files have stable inodes for the lifetime of the installation. The
+# legacy lock remains part of the acquisition order so an in-flight process
+# from a pre-1.1 update cannot overlap a new process.

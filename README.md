@@ -72,7 +72,9 @@ Idle Timer uses the following user-owned state while Stay Awake is active:
 
 - `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/stay-awake-until` — the end time for a temporary period
 - `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/previous-screensaver-state` — whether the screensaver was enabled before Stay Awake
-- `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/operation.lock` — prevents overlapping actions and may remain as an empty synchronization file after cleanup
+- `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/locks/operation.lock` — prevents overlapping Stay Awake and cleanup actions
+- `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/locks/shell-config.lock` — serializes timing changes
+- `~/.local/state/omarchy/io.github.ofilafoo.idle-timer/operation.lock` — retained as a compatibility lock for processes started before an update
 - `~/.local/state/omarchy/indicators/stay-awake` — Omarchy's shared Stay Awake indicator; the plugin removes it only when it owns the associated saved state
 - `~/.local/state/omarchy/toggles/screensaver-off` — Omarchy's standard toggle state, managed through `omarchy-toggle`
 
@@ -94,6 +96,19 @@ omarchy plugin remove io.github.ofilafoo.idle-timer
 ```
 
 `cleanup` is safe to run more than once. It stops only this plugin's transient user units and removes only state owned by this plugin. If no saved previous state exists, it leaves the current screensaver setting and the shared indicator unchanged.
+
+The empty files in the `locks` directory intentionally remain after cleanup. Keeping their inodes stable prevents concurrent processes from bypassing serialization. They can be removed with the plugin state directory only after the plugin has been removed and no plugin process is running.
+
+## Development and validation
+
+Automated tests use a temporary `HOME` and controlled command doubles; they do not change the current user's Omarchy state:
+
+```bash
+tests/test.sh
+omarchy plugin validate .
+```
+
+Project architecture and contribution rules are documented in [ARCHITECTURE.md](ARCHITECTURE.md) and [CONTRIBUTING.md](CONTRIBUTING.md). Report sensitive vulnerabilities as described in [SECURITY.md](SECURITY.md).
 
 ## Troubleshooting
 

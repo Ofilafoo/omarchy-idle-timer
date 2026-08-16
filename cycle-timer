@@ -2,6 +2,9 @@
 set -euo pipefail
 
 config="${HOME}/.config/omarchy/shell.json"
+plugin_id="io.github.ofilafoo.idle-timer"
+lock_dir="${HOME}/.local/state/omarchy/${plugin_id}/locks"
+lock_file="${lock_dir}/shell-config.lock"
 minutes="${1:-}"
 
 if [[ ! "$minutes" =~ ^[0-9]+$ ]] || ((minutes < 1 || minutes > 60)); then
@@ -9,6 +12,13 @@ if [[ ! "$minutes" =~ ^[0-9]+$ ]] || ((minutes < 1 || minutes > 60)); then
   exit 2
 fi
 
+mkdir -p "$lock_dir"
+exec 9>"$lock_file"
+flock 9
+
+# Validate and read only after taking the lock. Concurrent plugin actions then
+# always apply to the latest complete shell.json instead of overwriting one
+# another with snapshots taken at the same time.
 if [[ ! -f $config || -L $config ]]; then
   printf 'error: expected a regular configuration file at %s\n' "$config" >&2
   exit 1
