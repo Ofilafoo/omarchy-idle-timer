@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+plugin_id="io.github.ofilafoo.idle-timer"
+state_dir="${HOME}/.local/state/omarchy/${plugin_id}"
+idle_state="${HOME}/.local/state/omarchy/indicators/stay-awake"
+deadline_file="${state_dir}/stay-awake-until"
+previous_screensaver_file="${state_dir}/previous-screensaver-state"
+lock_file="${state_dir}/operation.lock"
+unit="omarchy-idle-timer-io-github-ofilafoo"
+action="${1:-}"
+temporary=""
+
+case "$action" in
+  resume|indefinite|30|60|120) ;;
+  *)
+    printf 'usage: %s resume|indefinite|30|60|120\n' "$0" >&2
+    exit 2
+    ;;
+esac
+
+mkdir -p "$state_dir"
+exec 9>"$lock_file"
+flock 9
+
+cleanup_temporary() {
+  [[ -z $temporary ]] || rm -f "$temporary"
+}
+trap cleanup_temporary EXIT
+
+cancel_timer() {
+  # Do not stop the service: on automatic expiry this script is that service.
+  systemctl --user stop "${unit}.timer" >/dev/null 2>&1 || true
+  systemctl --user reset-failed "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
+}
+
+restore_screensaver() {
+  [[ -f $previous_screensaver_file ]] || return 0
+
+  case "$(<"$previous_screensaver_file")" in
+    disabled) omarchy-toggle screensaver-off on ;;
+    enabled) omarchy-toggle screensaver-off off ;;
+    *) printf 'Ignoring invalid saved screensaver state.\n' >&2 ;;
+  esac
+}
+
+remember_screensaver() {
+  [[ -f $previous_screensaver_file ]] && return 0
+
+  temporary="$(mktemp "${state_dir}/previous-screensaver-state.XXXXXX")"
+  if omarchy-toggle-enabled screensaver-off; then
+    printf 'disabled\n' > "$temporary"
+  else
+    printf 'enabled\n' > "$temporary"
+  fi
+  mv "$temporary" "$previous_screensaver_file"
+  temporary=""
+}
+
+clear_owned_state() {
+  # The shared indicator is removed only when this plugin has an ownership record.
+  if [[ -f $previous_screensaver_file ]]; then
+    restore_screensaver
+    rm -f "$idle_state" "$previous_screensaver_file"
+  fi
+  rm -f "$deadline_file"
+}
+
+start_stay_awake() {
+  local duration_minutes="${1:-}"
+  local now
+
+  cancel_timer
+  mkdir -p "$(dirname "$idle_state")"
+  remember_screensaver
+  touch "$idle_state"
+  if ! omarchy-toggle screensaver-off on; then
+    clear_owned_state
+    return 1
+  fi
+
+  if [[ -z $duration_minutes ]]; then
+    rm -f "$deadline_file"
+    return 0
+  fi
+
+  now="$(date +%s)"
+  temporary="$(mktemp "${state_dir}/stay-awake-until.XXXXXX")"
+  printf '%s\n' "$((now + duration_minutes * 60))" > "$temporary"
+  mv "$temporary" "$deadline_file"
+  temporary=""
+
+  if ! systemd-run --user --unit="$unit" --on-active="${duration_minutes}m" "$0" resume >/dev/null; then
+    clear_owned_state
+    return 1
+  fi
+}
+
+case "$action" in
+  resume)
+    cancel_timer
+    clear_owned_state
+    ;;
+  indefinite)
+    start_stay_awake
+    ;;
+  30|60|120)
+    start_stay_awake "$action"
+    ;;
+esac
+
+rmdir "$state_dir" >/dev/null 2>&1 || true

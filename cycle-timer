@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+config="${HOME}/.config/omarchy/shell.json"
+minutes="${1:-}"
+
+if [[ ! "$minutes" =~ ^[0-9]+$ ]] || ((minutes < 1 || minutes > 60)); then
+  printf 'usage: %s MINUTES (1-60)\n' "$0" >&2
+  exit 2
+fi
+
+if [[ ! -f $config || -L $config ]]; then
+  printf 'error: expected a regular configuration file at %s\n' "$config" >&2
+  exit 1
+fi
+
+screensaver=$((minutes * 60))
+lock=$((screensaver * 2))
+temporary="$(mktemp "${config}.XXXXXX")"
+trap 'rm -f "$temporary"' EXIT
+
+jq --argjson screensaver "$screensaver" --argjson lock "$lock" \
+  '.idle.screensaver = $screensaver | .idle.lock = $lock' \
+  "$config" > "$temporary"
+chmod --reference="$config" "$temporary"
+mv "$temporary" "$config"
