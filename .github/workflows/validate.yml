@@ -1,0 +1,32 @@
+name: Validate
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y jq ripgrep util-linux
+      - name: Check shell syntax
+        run: bash -n cycle-timer stay-awake-for cleanup tests/test.sh
+      - name: Validate manifest JSON
+        run: jq -e . manifest.json >/dev/null
+      - name: Run isolated regression tests
+        run: tests/test.sh
+      - name: Reject internal artifacts
+        run: |
+          test ! -e QA_FINDINGS.md
+          test -z "$(find . -maxdepth 1 -type f -name 'QA_*.md' -print -quit)"
+          test ! -e REQUIREMENTS.md
+          test ! -d .internal
+      - name: Check repository hygiene
+        run: |
+          ! rg -n '/home/[^ /]+' .
+          ! rg -n '[[:alnum:]._%+-]+@[[:alnum:].-]+\.[[:alpha:]]{2,}' .

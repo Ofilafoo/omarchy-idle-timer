@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.ofilafoo.idle-timer",
+  "name": "Idle Timer",
+  "version": "1.0.0",
+  "author": "FelixS",
+  "license": "MIT",
+  "description": "Control idle timing, stay-awake periods, and immediate screen actions from the bar.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Idle Timer",
+    "description": "Set idle and lock timing, pause automation, or start screen actions immediately.",
+    "category": "Utilities",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

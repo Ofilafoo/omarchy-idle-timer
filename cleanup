@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+plugin_id="io.github.ofilafoo.idle-timer"
+state_dir="${HOME}/.local/state/omarchy/${plugin_id}"
+lock_dir="${state_dir}/locks"
+idle_state="${HOME}/.local/state/omarchy/indicators/stay-awake"
+deadline_file="${state_dir}/stay-awake-until"
+previous_screensaver_file="${state_dir}/previous-screensaver-state"
+legacy_lock_file="${state_dir}/operation.lock"
+lock_file="${lock_dir}/operation.lock"
+unit="omarchy-idle-timer-io-github-ofilafoo"
+
+mkdir -p "$lock_dir"
+exec 8>"$legacy_lock_file"
+flock 8
+exec 9>"$lock_file"
+flock 9
+
+systemctl --user stop "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
+systemctl --user reset-failed "${unit}.timer" "${unit}.service" >/dev/null 2>&1 || true
+
+# A saved state is also the ownership record for the shared Omarchy indicator.
+if [[ -f $previous_screensaver_file ]]; then
+  case "$(<"$previous_screensaver_file")" in
+    disabled) omarchy-toggle screensaver-off on ;;
+    enabled) omarchy-toggle screensaver-off off ;;
+    *) printf 'Ignoring invalid saved screensaver state.\n' >&2 ;;
+  esac
+  rm -f "$idle_state" "$previous_screensaver_file"
+fi
+
+rm -f "$deadline_file"
+
+# Do not delete either lock file. A process may still hold an open descriptor;
+# unlinking the path would create a second inode and bypass flock. The legacy
+# path also keeps updates from overlapping a process started by an older version.
